@@ -11,8 +11,6 @@ DATABASE_URL = os.getenv(
     "sqlite:///./content_engine.db",
 )
 
-# Some hosting platforms provide URLs beginning with postgres://,
-# while SQLAlchemy expects postgresql://.
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace(
         "postgres://",
