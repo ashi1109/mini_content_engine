@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>GlitrAI Mini Content Engine</title>
+
+    <link
+        rel="stylesheet"
+        href="/static/styles.css"
+    >
+</head>
+
+<body>
+    <main class="container">
+        <header>
+            <p class="eyebrow">GlitrAI Assignment</p>
+            <h1>Mini Content Engine</h1>
+
+            <p class="subtitle">
+                Transform product information and a reference image
+                into a ready-to-review creative job.
+            </p>
+        </header>
+
+        <section class="panel">
+            <h2>Create a generation job</h2>
+
+            <form id="generation-form">
+                <label for="product-name">
+                    Product name
+                </label>
+
+                <input
+                    id="product-name"
+                    name="product_name"
+                    type="text"
+                    placeholder="Florentine Wooden Salad Bowl"
+                    required
+                >
+
+                <label for="description">
+                    Product description
+                </label>
+
+                <textarea
+                    id="description"
+                    name="description"
+                    rows="5"
+                    placeholder="Describe the product, material and use."
+                    required
+                ></textarea>
+
+                <label for="product-image">
+                    Product reference image
+                </label>
+
+                <input
+                    id="product-image"
+                    name="product_image"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    required
+                >
+
+                <button
+                    id="submit-button"
+                    type="submit"
+                >
+                    Generate creative
+                </button>
+
+                <p
+                    id="form-message"
+                    class="message"
+                ></p>
+            </form>
+        </section>
+
+        <section class="jobs-section">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Job tracking</p>
+                    <h2>Recent jobs</h2>
+                </div>
+
+                <button
+                    id="refresh-button"
+                    class="secondary-button"
+                    type="button"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            <div id="jobs-list" class="jobs-grid">
+                <p>Loading jobs...</p>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const form = document.getElementById("generation-form");
+        const message = document.getElementById("form-message");
+        const button = document.getElementById("submit-button");
+        const jobsList = document.getElementById("jobs-list");
+        const refreshButton = document.getElementById("refresh-button");
+
+        function escapeHtml(value) {
+            const div = document.createElement("div");
+            div.textContent = value ?? "";
+            return div.innerHTML;
+        }
+
+        function jobCard(job) {
+            const statusClass = `status-${job.status}`;
+
+            let resultSection = `
+                <div class="waiting">
+                    Generation is ${escapeHtml(job.status)}...
+                </div>
+            `;
+
+            if (job.status === "completed" && job.result_image_url) {
+                resultSection = `
+                    <div class="image-comparison">
+                        <div>
+                            <p class="image-label">Reference</p>
+                            <img
+                                src="${job.input_image_url}"
+                                alt="Product reference"
+                            >
+                        </div>
+
+                        <div>
+                            <p class="image-label">Generated result</p>
+                            <img
+                                src="${job.result_image_url}"
+                                alt="Generated result"
+                            >
+                        </div>
+                    </div>
+                `;
+            }
+
+            if (job.status === "failed") {
+                resultSection = `
+                    <div class="error-box">
+                        ${escapeHtml(
+                            job.error_message || "Generation failed."
+                        )}
+                    </div>
+                `;
+            }
+
+            const promptSection = job.generated_prompt
+                ? `
+                    <details>
+                        <summary>View generated prompt</summary>
+                        <p>${escapeHtml(job.generated_prompt)}</p>
+                    </details>
+                `
+                : "";
+
+            return `
+                <article class="job-card">
+                    <div class="job-header">
+                        <div>
+                            <h3>${escapeHtml(job.product_name)}</h3>
+                            <p class="date">
+                                ${new Date(job.created_at).toLocaleString()}
+                            </p>
+                        </div>
+
+                        <span class="status ${statusClass}">
+                            ${escapeHtml(job.status)}
+                        </span>
+                    </div>
+
+                    <p class="description">
+                        ${escapeHtml(job.description)}
+                    </p>
+
+                    ${resultSection}
+                    ${promptSection}
+
+                    <p class="job-id">
+                        Job ID: ${escapeHtml(job.id)}
+                    </p>
+                </article>
+            `;
+        }
+
+        async function loadJobs() {
+            try {
+                const response = await fetch("/jobs");
+
+                if (!response.ok) {
+                    throw new Error("Unable to load jobs.");
+                }
+
+                const jobs = await response.json();
+
+                if (!jobs.length) {
+                    jobsList.innerHTML = `
+                        <div class="empty-state">
+                            No jobs yet. Submit your first product above.
+                        </div>
+                    `;
+                    return;
+                }
+
+                jobsList.innerHTML = jobs
+                    .map(jobCard)
+                    .join("");
+
+            } catch (error) {
+                jobsList.innerHTML = `
+                    <div class="error-box">
+                        ${escapeHtml(error.message)}
+                    </div>
+                `;
+            }
+        }
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            button.disabled = true;
+            button.textContent = "Submitting...";
+            message.textContent = "";
+
+            try {
+                const formData = new FormData(form);
+
+                const response = await fetch("/generate", {
+                    method: "POST",
+                    body: formData,
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        result.detail || "Unable to create generation job."
+                    );
+                }
+
+                message.textContent =
+                    `Job created successfully: ${result.job_id}`;
+
+                form.reset();
+                await loadJobs();
+
+            } catch (error) {
+                message.textContent = error.message;
+
+            } finally {
+                button.disabled = false;
+                button.textContent = "Generate creative";
+            }
+        });
+
+        refreshButton.addEventListener(
+            "click",
+            loadJobs,
+        );
+
+        loadJobs();
+
+        setInterval(
+            loadJobs,
+            3000,
+        );
+    </script>
+</body>
+</html>
